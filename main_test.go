@@ -8,17 +8,15 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
-
-
 
 func TestEnterStartsAddingFirstItemWhenEmpty(t *testing.T) {
 	tempDir := t.TempDir()
 	location := storeLocation{Path: filepath.Join(tempDir, ".todos")}
 	m := newModel(store{}, location)
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd != nil {
 		t.Fatal("expected no command when starting first item edit")
 	}
@@ -38,7 +36,7 @@ func TestEnterStartsAddingFirstItemWhenEmpty(t *testing.T) {
 	if help := next.editModeHelp(); help != "Adding item. Enter saves. Esc cancels." {
 		t.Fatalf("unexpected edit help: %q", help)
 	}
-	view := next.View()
+	view := next.View().Content
 	if !strings.Contains(view, "Adding item. Enter saves. Esc cancels.") {
 		t.Fatalf("expected simplified add help in view, got %q", view)
 	}
@@ -50,11 +48,50 @@ func TestEmptyViewPromptsEnterToAdd(t *testing.T) {
 	m := newModel(store{}, location)
 	view := m.View()
 
-	if !strings.Contains(view, "No todos yet. Press enter to add one.") {
-		t.Fatalf("expected enter prompt in empty view, got %q", view)
+	if !view.AltScreen {
+		t.Fatal("expected the TUI to use the alternate screen")
 	}
-	if strings.Contains(view, "Press o or O to add one") {
-		t.Fatalf("expected old empty-state copy to be removed, got %q", view)
+	if !strings.Contains(view.Content, "No todos yet. Press enter to add one.") {
+		t.Fatalf("expected enter prompt in empty view, got %q", view.Content)
+	}
+	if strings.Contains(view.Content, "Press o or O to add one") {
+		t.Fatalf("expected old empty-state copy to be removed, got %q", view.Content)
+	}
+}
+
+func TestV2PasteAndSpaceInTodoEditor(t *testing.T) {
+	m := newModel(store{Items: []todo{{Description: "préfixe"}}}, storeLocation{
+		Path: filepath.Join(t.TempDir(), ".todos"),
+	})
+	update := func(msg tea.Msg) {
+		t.Helper()
+		next, _ := m.Update(msg)
+		m = next.(model)
+	}
+
+	update(tea.PasteMsg{Content: "q"})
+	if m.isEditing() || m.store.Items[0].Description != "préfixe" {
+		t.Fatal("paste outside the editor changed the item or entered edit mode")
+	}
+	update(runes("a"))
+	update(tea.PasteMsg{})
+	if m.input != "préfixe" || m.inputCursor != len([]rune("préfixe")) {
+		t.Fatalf("empty paste changed the editor: %q at %d", m.input, m.inputCursor)
+	}
+	update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	update(tea.PasteMsg{Content: "[日本語]"})
+	update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.err != nil || m.store.Items[0].Description != "préfixe [日本語]" {
+		t.Fatalf("unexpected result after pasting: %+v, error: %v", m.store.Items[0], m.err)
+	}
+
+	update(tea.KeyReleaseMsg{Code: tea.KeySpace})
+	if m.store.Items[0].Done {
+		t.Fatal("releasing space toggled the item")
+	}
+	update(tea.KeyPressMsg{Code: tea.KeySpace, Text: " "})
+	if m.err != nil || !m.store.Items[0].Done {
+		t.Fatalf("space did not toggle the item; error: %v", m.err)
 	}
 }
 
@@ -63,7 +100,7 @@ func TestUppercaseEditShortcutsMatchLowercase(t *testing.T) {
 	location := storeLocation{Path: filepath.Join(tempDir, ".todos")}
 	base := newModel(store{Items: []todo{{Description: "write tests"}}}, location)
 
-	updatedStart, _ := base.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'I'}})
+	updatedStart, _ := base.Update(runes("I"))
 	startModel, ok := updatedStart.(model)
 	if !ok {
 		t.Fatalf("expected model result for I, got %T", updatedStart)
@@ -78,7 +115,7 @@ func TestUppercaseEditShortcutsMatchLowercase(t *testing.T) {
 		t.Fatalf("expected cursor at start for I, got %d", startModel.inputCursor)
 	}
 
-	updatedEnd, _ := base.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'A'}})
+	updatedEnd, _ := base.Update(runes("A"))
 	endModel, ok := updatedEnd.(model)
 	if !ok {
 		t.Fatalf("expected model result for A, got %T", updatedEnd)
@@ -99,7 +136,7 @@ func TestUpAtFirstItemStartsAddingAbove(t *testing.T) {
 	location := storeLocation{Path: filepath.Join(tempDir, ".todos")}
 	m := newModel(store{Items: []todo{{Description: "first"}, {Description: "second"}}}, location)
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	updated, cmd := m.Update(runes("k"))
 	if cmd != nil {
 		t.Fatal("expected no command when starting add-above")
 	}
@@ -124,7 +161,7 @@ func TestDownAtLastItemStartsAddingBelow(t *testing.T) {
 	m := newModel(store{Items: []todo{{Description: "first"}, {Description: "second"}}}, location)
 	m.cursor = 1
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	updated, cmd := m.Update(runes("j"))
 	if cmd != nil {
 		t.Fatal("expected no command when starting add-below")
 	}
@@ -159,12 +196,12 @@ func TestDirectionalAddDownSavesAndContinuesOnDown(t *testing.T) {
 	m := newModel(store{Items: []todo{{Description: "first"}, {Description: "second"}}}, location)
 	m.cursor = 1
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	updated, _ := m.Update(runes("j"))
 	next := updated.(model)
 	next.input = "third"
 	next.inputCursor = len([]rune(next.input))
 
-	updated, cmd := next.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updated, cmd := next.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if cmd != nil {
 		t.Fatal("expected no command when chaining directional add")
 	}
@@ -219,12 +256,12 @@ func TestDirectionalAddDownCancelsOnUp(t *testing.T) {
 	m := newModel(store{Items: []todo{{Description: "first"}, {Description: "second"}}}, location)
 	m.cursor = 1
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	updated, _ := m.Update(runes("j"))
 	next := updated.(model)
 	next.input = "discard me"
 	next.inputCursor = len([]rune(next.input))
 
-	updated, cmd := next.Update(tea.KeyMsg{Type: tea.KeyUp})
+	updated, cmd := next.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if cmd != nil {
 		t.Fatal("expected no command when cancelling directional add")
 	}
@@ -257,7 +294,7 @@ func TestHideDoneKeepsCursorOnSameOpenTask(t *testing.T) {
 	}}, location)
 	m.cursor = 2
 
-	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'h'}})
+	updated, cmd := m.Update(runes("h"))
 	if cmd != nil {
 		t.Fatal("expected no command when toggling done visibility")
 	}
@@ -292,12 +329,12 @@ func TestDirectionalAddUpSavesAndContinuesOnUp(t *testing.T) {
 	location := storeLocation{Path: filepath.Join(tempDir, ".todos")}
 	m := newModel(store{Items: []todo{{Description: "first"}, {Description: "second"}}}, location)
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	updated, _ := m.Update(runes("k"))
 	next := updated.(model)
 	next.input = "zero"
 	next.inputCursor = len([]rune(next.input))
 
-	updated, cmd := next.Update(tea.KeyMsg{Type: tea.KeyUp})
+	updated, cmd := next.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	if cmd != nil {
 		t.Fatal("expected no command when chaining upward directional add")
 	}
@@ -337,12 +374,12 @@ func TestDirectionalAddUpCancelsOnDown(t *testing.T) {
 	location := storeLocation{Path: filepath.Join(tempDir, ".todos")}
 	m := newModel(store{Items: []todo{{Description: "first"}, {Description: "second"}}}, location)
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	updated, _ := m.Update(runes("k"))
 	next := updated.(model)
 	next.input = "discard top"
 	next.inputCursor = len([]rune(next.input))
 
-	updated, cmd := next.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updated, cmd := next.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if cmd != nil {
 		t.Fatal("expected no command when cancelling upward directional add")
 	}
@@ -367,10 +404,10 @@ func TestDirectionalAddTypingJAndKDoesNotTriggerBindings(t *testing.T) {
 	m := newModel(store{Items: []todo{{Description: "first"}, {Description: "second"}}}, location)
 	m.cursor = 1
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	updated, _ := m.Update(runes("j"))
 	next := updated.(model)
 
-	updated, cmd := next.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	updated, cmd := next.Update(runes("j"))
 	if cmd != nil {
 		t.Fatal("expected no command when typing j in new-item input")
 	}
@@ -388,7 +425,7 @@ func TestDirectionalAddTypingJAndKDoesNotTriggerBindings(t *testing.T) {
 		t.Fatalf("expected directional marker to remain set, got %d", typing.directionalNewItem)
 	}
 
-	updated, cmd = typing.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	updated, cmd = typing.Update(runes("k"))
 	if cmd != nil {
 		t.Fatal("expected no command when typing k in new-item input")
 	}
@@ -417,12 +454,12 @@ func TestDirectionalAddArrowKeysStillChain(t *testing.T) {
 	m := newModel(store{Items: []todo{{Description: "first"}, {Description: "second"}}}, location)
 	m.cursor = 1
 
-	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	updated, _ := m.Update(runes("j"))
 	next := updated.(model)
 	next.input = "third"
 	next.inputCursor = len([]rune(next.input))
 
-	updated, cmd := next.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updated, cmd := next.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if cmd != nil {
 		t.Fatal("expected no command when chaining directional add with down arrow")
 	}
@@ -783,18 +820,18 @@ func TestRemoveLocalRequiresConfirmation(t *testing.T) {
 		t.Fatal("empty local list should hint at ctrl+x")
 	}
 
-	press := func(m model, k tea.KeyMsg) model {
+	press := func(m model, k tea.KeyPressMsg) model {
 		next, _ := m.Update(k)
 		return next.(model)
 	}
-	m = press(m, tea.KeyMsg{Type: tea.KeyCtrlX})
-	m = press(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("n")})
+	m = press(m, tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	m = press(m, runes("n"))
 	if !m.location.Local {
 		t.Fatal("cancel must keep the local list")
 	}
 
-	m = press(m, tea.KeyMsg{Type: tea.KeyCtrlX})
-	m = press(m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m = press(m, tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+	m = press(m, runes("y"))
 	if m.location.Local {
 		t.Fatal("confirm should switch to global")
 	}
@@ -821,13 +858,13 @@ func TestOverviewTogglesAndDeletesAcrossLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newModel(s, location)
-	press := func(k tea.KeyMsg) {
+	press := func(k tea.KeyPressMsg) {
 		next, _ := m.Update(k)
 		m = next.(model)
 	}
-	rune := func(r string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(r)} }
+	rune := func(r string) tea.KeyPressMsg { return runes(r) }
 
-	press(tea.KeyMsg{Type: tea.KeyCtrlA})
+	press(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	// header, h1, h2, header, g1, header, o1
 	if len(m.ovRows) != 7 || !m.ovRows[0].header || m.ovRows[1].item.Description != "h1" {
 		t.Fatalf("unexpected rows: %+v", m.ovRows)
@@ -872,16 +909,16 @@ func TestOverviewToggleHideDone(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newModel(s, location)
-	press := func(k tea.KeyMsg) {
+	press := func(k tea.KeyPressMsg) {
 		next, _ := m.Update(k)
 		m = next.(model)
 	}
 
-	press(tea.KeyMsg{Type: tea.KeyCtrlA})
+	press(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	if len(m.ovRows) != 3 {
 		t.Fatalf("done items visible by default, got %+v", m.ovRows)
 	}
-	press(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("h")})
+	press(runes("h"))
 	if len(m.ovRows) != 2 {
 		t.Fatalf("done item should be hidden, got %+v", m.ovRows)
 	}
@@ -1003,20 +1040,20 @@ func TestOverviewEditAndListJumps(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newModel(s, location)
-	press := func(k tea.KeyMsg) {
+	press := func(k tea.KeyPressMsg) {
 		next, _ := m.Update(k)
 		m = next.(model)
 	}
-	keyOf := func(r string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(r)} }
+	keyOf := func(r string) tea.KeyPressMsg { return runes(r) }
 	typeText := func(text string) {
 		for _, r := range text {
 			press(keyOf(string(r)))
 		}
-		press(tea.KeyMsg{Type: tea.KeyEnter})
+		press(tea.KeyPressMsg{Code: tea.KeyEnter})
 	}
 	current := func() string { return m.ovRows[m.ovCursor].item.Description }
 
-	press(tea.KeyMsg{Type: tea.KeyCtrlA})
+	press(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	press(keyOf("}"))
 	if current() != "g1" {
 		t.Fatalf("} should jump to the next list, on %q", current())
@@ -1062,7 +1099,7 @@ func TestOverviewEditAndListJumps(t *testing.T) {
 	}
 
 	press(keyOf("O"))
-	press(tea.KeyMsg{Type: tea.KeyEsc})
+	press(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if m.isEditing() || !m.overview {
 		t.Fatal("esc should cancel editing but stay in the overview")
 	}
@@ -1086,7 +1123,7 @@ func TestOverviewMoveAndClearDoneStayInTheirList(t *testing.T) {
 	}
 	m := newModel(s, location)
 	press := func(r string) {
-		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(r)})
+		next, _ := m.Update(runes(r))
 		m = next.(model)
 	}
 	names := func(items []todo) string {
@@ -1098,7 +1135,7 @@ func TestOverviewMoveAndClearDoneStayInTheirList(t *testing.T) {
 	}
 
 	press("l") // no-op in the normal view; keeps the key table honest
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlA})
+	next, _ := m.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	m = next.(model)
 
 	press("J")

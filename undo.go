@@ -5,7 +5,7 @@ import (
 	"os"
 	"slices"
 
-	"github.com/charmbracelet/bubbles/key"
+	"charm.land/bubbles/v2/key"
 )
 
 const maxUndo = 50

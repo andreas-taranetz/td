@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/help"
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 type todo struct {
@@ -516,13 +516,13 @@ func printTodos(s store, showAll bool, plain bool, location storeLocation) error
 		}
 	}
 
-	fmt.Println(appStyle(0).Render(strings.TrimRight(b.String(), "\n")))
+	lipgloss.Fprintln(os.Stdout, appStyle(0).Render(strings.TrimRight(b.String(), "\n")))
 	return nil
 }
 
 func runInteractive(s store, location storeLocation) error {
 	m := newModel(s, location)
-	p := tea.NewProgram(m, tea.WithAltScreen())
+	p := tea.NewProgram(m)
 	finalModel, err := p.Run()
 	if err != nil {
 		return err
@@ -866,7 +866,7 @@ var keys = keyMap{
 		key.WithHelp("O", "new above"),
 	),
 	Toggle: key.NewBinding(
-		key.WithKeys("x", "enter", " "),
+		key.WithKeys("x", "enter", "space"),
 		key.WithHelp("x/enter", "toggle done"),
 	),
 	Delete: key.NewBinding(
@@ -989,7 +989,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		m.help.Width = msg.Width - 4
+		m.help.SetWidth(msg.Width - 4)
 		keys.width = msg.Width - 4
 	case completionFrameMsg:
 		if m.animatingDoneFrames > 0 {
@@ -1014,51 +1014,55 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.yankAnimatingIndex = -1
 		}
-	case tea.KeyMsg:
+	case tea.PasteMsg:
+		if m.isEditing() {
+			m.notice = ""
+			m.insertInput(msg.Content)
+		}
+	case tea.KeyPressMsg:
 		m.notice = ""
 		if m.overview && !m.isEditing() {
 			return m.updateOverview(msg)
 		}
 		if m.isEditing() {
 			if m.isDirectionalNewItemEdit() {
-				switch msg.Type {
-				case tea.KeyUp:
+				switch msg.String() {
+				case "up":
 					return m.handleDirectionalEditKey(-1)
-				case tea.KeyDown:
+				case "down":
 					return m.handleDirectionalEditKey(1)
 				}
 			}
 
-			switch msg.Type {
-			case tea.KeyEsc:
+			switch msg.String() {
+			case "esc":
 				m.cancelEdit()
 				return m, nil
-			case tea.KeyEnter:
+			case "enter":
 				if err := m.commitInput(); err != nil {
 					m.err = err
 					return m, tea.Quit
 				}
 				return m, nil
-			case tea.KeySpace:
+			case "space":
 				m.insertInput(" ")
 				return m, nil
-			case tea.KeyLeft:
+			case "left":
 				if m.inputCursor > 0 {
 					m.inputCursor--
 				}
 				return m, nil
-			case tea.KeyRight:
+			case "right":
 				if m.inputCursor < len([]rune(m.input)) {
 					m.inputCursor++
 				}
 				return m, nil
-			case tea.KeyBackspace, tea.KeyCtrlH:
+			case "backspace", "ctrl+h":
 				m.backspaceInput()
 				return m, nil
 			default:
-				if msg.Type == tea.KeyRunes {
-					// msg.String() wraps bracketed pastes in "[...]", which would end up in the todo text.
-					m.insertInput(string(msg.Runes))
+				if msg.Text != "" {
+					m.insertInput(msg.Text)
 				}
 				return m, nil
 			}
@@ -1082,7 +1086,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pendingG = false
 			m.showHelp = !m.showHelp
 			m.help.ShowAll = m.showHelp
-		case msg.Type == tea.KeyEnter && len(m.store.Items) == 0:
+		case msg.String() == "enter" && len(m.store.Items) == 0:
 			m.pendingG = false
 			m.startNewItem(true)
 		case key.Matches(msg, keys.Top):
@@ -1230,7 +1234,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) View() string {
+func (m model) View() tea.View {
+	view := tea.NewView(m.renderView())
+	view.AltScreen = true
+	return view
+}
+
+func (m model) renderView() string {
 	if m.overview {
 		return m.overviewView()
 	}
