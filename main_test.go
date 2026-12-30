@@ -95,6 +95,34 @@ func TestV2PasteAndSpaceInTodoEditor(t *testing.T) {
 	}
 }
 
+func TestAltEditingKeys(t *testing.T) {
+	m := newModel(store{Items: []todo{{Description: "aéb"}}}, storeLocation{})
+	next, _ := m.Update(runes("a"))
+	m = next.(model)
+
+	for _, step := range []struct {
+		key   rune
+		input string
+		pos   int
+	}{
+		{tea.KeyRight, "aéb", 3},
+		{tea.KeyLeft, "aéb", 2},
+		{tea.KeyLeft, "aéb", 1},
+		{tea.KeyRight, "aéb", 2},
+		{tea.KeyBackspace, "ab", 1},
+		{tea.KeyBackspace, "b", 0},
+		{tea.KeyLeft, "b", 0},
+		{tea.KeyBackspace, "b", 0},
+	} {
+		key := tea.KeyPressMsg{Code: step.key, Mod: tea.ModAlt}
+		next, cmd := m.Update(key)
+		m = next.(model)
+		if cmd != nil || !m.isEditing() || m.input != step.input || m.inputCursor != step.pos {
+			t.Fatalf("%s: got input %q at %d (editing=%t, command=%t), want %q at %d", key, m.input, m.inputCursor, m.isEditing(), cmd != nil, step.input, step.pos)
+		}
+	}
+}
+
 func TestUppercaseEditShortcutsMatchLowercase(t *testing.T) {
 	tempDir := t.TempDir()
 	location := storeLocation{Path: filepath.Join(tempDir, ".todos")}

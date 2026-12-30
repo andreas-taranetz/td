@@ -1047,17 +1047,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "space":
 				m.insertInput(" ")
 				return m, nil
-			case "left":
+			case "left", "alt+left":
 				if m.inputCursor > 0 {
 					m.inputCursor--
 				}
 				return m, nil
-			case "right":
+			case "right", "alt+right":
 				if m.inputCursor < len([]rune(m.input)) {
 					m.inputCursor++
 				}
 				return m, nil
-			case "backspace", "ctrl+h":
+			case "backspace", "alt+backspace", "ctrl+h":
 				m.backspaceInput()
 				return m, nil
 			default:
