@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // ovRow is one line of the overview: either a section header or a todo.
@@ -572,7 +572,7 @@ func (m *model) deleteOverviewItem() error {
 	})
 }
 
-func (m model) updateOverview(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m model) updateOverview(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	fail := func(err error) (tea.Model, tea.Cmd) {
 		m.err = err
 		return m, tea.Quit
@@ -608,7 +608,7 @@ func (m model) updateOverview(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.startOverviewEdit(editModeNewAbove, false)
 	case key.Matches(msg, keys.Quit):
 		return m, tea.Quit
-	case key.Matches(msg, overviewKey), msg.Type == tea.KeyEsc:
+	case key.Matches(msg, overviewKey), msg.String() == "esc":
 		if err := m.exitOverview(); err != nil {
 			return fail(err)
 		}

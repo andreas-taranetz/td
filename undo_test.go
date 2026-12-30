@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
-func press(t *testing.T, m model, msg tea.KeyMsg) model {
+func press(t *testing.T, m model, msg tea.KeyPressMsg) model {
 	t.Helper()
 	updated, _ := m.Update(msg)
 	next, ok := updated.(model)
@@ -18,7 +18,7 @@ func press(t *testing.T, m model, msg tea.KeyMsg) model {
 	return next
 }
 
-func runes(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+func runes(s string) tea.KeyPressMsg { return tea.KeyPressMsg{Text: s} }
 
 func newSavedModel(t *testing.T, descriptions ...string) model {
 	t.Helper()
@@ -66,7 +66,7 @@ func TestUndoRedoDelete(t *testing.T) {
 		t.Fatalf("unexpected notice %q", m.notice)
 	}
 
-	m = press(t, m, tea.KeyMsg{Type: tea.KeyCtrlR})
+	m = press(t, m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if got := strings.Join(descriptions(t, m), ","); got != "a,c" {
 		t.Fatalf("after redo: %s", got)
 	}
@@ -82,11 +82,11 @@ func TestUndoReportsNothingLeft(t *testing.T) {
 	if m.notice != "Nothing to undo" {
 		t.Fatalf("unexpected notice %q", m.notice)
 	}
-	if !strings.Contains(m.View(), "Nothing to undo") {
+	if !strings.Contains(m.View().Content, "Nothing to undo") {
 		t.Fatal("expected notice in view")
 	}
 
-	m = press(t, m, tea.KeyMsg{Type: tea.KeyCtrlR})
+	m = press(t, m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if m.notice != "Nothing to redo" {
 		t.Fatalf("unexpected notice %q", m.notice)
 	}
@@ -104,7 +104,7 @@ func TestNewChangeClearsRedo(t *testing.T) {
 	m = press(t, m, runes("d"))
 	m = press(t, m, runes("u"))
 	m = press(t, m, runes("x"))
-	m = press(t, m, tea.KeyMsg{Type: tea.KeyCtrlR})
+	m = press(t, m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if m.notice != "Nothing to redo" {
 		t.Fatalf("expected redo to be cleared, got %q", m.notice)
 	}
@@ -118,10 +118,10 @@ func TestUndoCoversToggleMoveAddEditAndClearDone(t *testing.T) {
 	m = press(t, m, runes("D"))
 	m = press(t, m, runes("o"))
 	m = press(t, m, runes("n"))
-	m = press(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = press(t, m, runes("i"))
 	m = press(t, m, runes("!"))
-	m = press(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	for i := 0; i < 5; i++ {
 		m = press(t, m, runes("u"))
@@ -187,8 +187,8 @@ func TestSwitchingScopeClearsHistory(t *testing.T) {
 	m := newModel(s, location)
 
 	m = press(t, m, runes("d"))
-	m = press(t, m, tea.KeyMsg{Type: tea.KeyCtrlL})
-	m = press(t, m, tea.KeyMsg{Type: tea.KeyCtrlG})
+	m = press(t, m, tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl})
+	m = press(t, m, tea.KeyPressMsg{Code: 'g', Mod: tea.ModCtrl})
 	m = press(t, m, runes("u"))
 	if m.notice != "Nothing to undo" {
 		t.Fatalf("expected cleared history, got %q", m.notice)
@@ -197,7 +197,7 @@ func TestSwitchingScopeClearsHistory(t *testing.T) {
 
 func TestOverviewUndoRedo(t *testing.T) {
 	m := newSavedModel(t, "a", "b")
-	m = press(t, m, tea.KeyMsg{Type: tea.KeyCtrlA})
+	m = press(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 
 	m = press(t, m, runes("d"))
 	if got := strings.Join(descriptions(t, m), ","); got != "b" {
@@ -210,7 +210,7 @@ func TestOverviewUndoRedo(t *testing.T) {
 	if !strings.Contains(m.overviewView(), "Undid: delete") {
 		t.Fatal("expected notice in overview")
 	}
-	m = press(t, m, tea.KeyMsg{Type: tea.KeyCtrlR})
+	m = press(t, m, tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	if got := strings.Join(descriptions(t, m), ","); got != "b" {
 		t.Fatalf("after redo: %s", got)
 	}
